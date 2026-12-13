@@ -17,6 +17,10 @@ class LyricsResponse(BaseModel):
     # False: untimed lyrics (picked by hand, or a search/preview result). Each line's `t`
     # is then its index, not a time; translation_lines is []. Shown static, scrolled by hand.
     synced: bool
+    # The reader's own lyrics timing for this track (PUT /api/preferences/track-offset),
+    # ms, positive = earlier, added to the sync_offset_ms preference. 0 when none, and
+    # always 0 where no reader's track is meant (search's songs, a room guest's lyrics).
+    track_offset_ms: int = 0
 
 
 class CantoneseRequest(BaseModel):

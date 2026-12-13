@@ -24,6 +24,25 @@ class SpotifyAuthError(Exception):
     secret rotated, app deleted). Retrying won't help — the user has to reconnect."""
 
 
+class SpotifyRateLimited(Exception):
+    """Spotify answered 429. retry_after: its Retry-After header in seconds (None if absent)."""
+
+    def __init__(self, retry_after: float | None) -> None:
+        super().__init__(f"rate limited, retry after {retry_after}")
+        self.retry_after = retry_after
+
+
+@dataclass
+class QueuedTrack:
+    """A track waiting in the user's playback queue — the same fields currently-playing
+    gives for it, so a lyrics lookup for it hits the same cache rows later."""
+
+    track_id: str
+    name: str
+    artist: str
+    duration_ms: int | None
+
+
 class SpotifyClientPort(Protocol):
     """Everything the service layer needs from Spotify's OAuth + Web API."""
 
@@ -35,4 +54,10 @@ class SpotifyClientPort(Protocol):
 
     async def get_currently_playing(self, access_token: str) -> NowPlaying | None:
         """Raises SpotifyAuthError when the access token is no longer accepted."""
+        ...
+
+    async def get_queue(self, access_token: str) -> list[QueuedTrack]:
+        """What plays after the current item, in order (tracks only: episodes and
+        local files are left out). Needs only `user-read-playback-state`.
+        Raises SpotifyRateLimited on 429, SpotifyAuthError on 401."""
         ...

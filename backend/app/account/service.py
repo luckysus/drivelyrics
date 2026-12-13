@@ -9,7 +9,8 @@ from app.feed.store import FeedStore
 from app.lyrics.service import forget_user
 from app.recognize.service import delete_key
 from app.preferences.service import delete_preferences
-from app.spotify.service import PollerRegistry, SpotifyAccounts
+from app.spotify.poller import PollerRegistry
+from app.spotify.service import SpotifyAccounts
 
 
 def delete_account(

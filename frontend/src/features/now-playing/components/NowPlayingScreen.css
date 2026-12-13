@@ -462,13 +462,24 @@
   color: #b9bec8;
 }
 
+.timing-scope.song {
+  color: var(--color-accent);
+}
+
+.timing-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
 .timing-sep {
   width: 1px;
   height: 28px;
   background: #2e333c;
 }
 
-.timing-reset {
+.timing-action {
   display: flex;
   align-items: center;
   gap: 0.3rem;
@@ -482,6 +493,39 @@
   font: inherit;
   font-size: 0.85rem;
   white-space: nowrap;
+}
+
+/* Align mode: the button turns into a lit "Cancel" beside what to do. */
+.timing-action.on {
+  padding: 0 1rem;
+  background: #262b34;
+  color: var(--color-fg);
+}
+
+.timing-hint {
+  padding-left: 0.5rem;
+  color: var(--color-accent);
+  font-size: 0.85rem;
+  line-height: 1.2;
+}
+
+/* Phones: − value + over the actions, so the capsule stays within a 320 px screen. */
+@media (max-width: 599px) {
+  .timing-capsule {
+    flex-direction: column;
+    gap: 2px;
+    border-radius: 28px;
+  }
+
+  .timing-sep {
+    width: calc(100% - 24px);
+    height: 1px;
+  }
+
+  .timing-hint {
+    max-width: 11rem;
+    padding-left: 0.25rem;
+  }
 }
 
 /* Untimed lyrics: a small note under the lyrics area, never over the lines. */

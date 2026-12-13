@@ -4,11 +4,14 @@ from urllib.parse import urlencode
 import httpx
 
 from app.core.nowplaying import NowPlaying
-from app.spotify.ports import SpotifyAuthError, SpotifyClientPort, SpotifyCredentials, TokenBundle
+from app.spotify.ports import QueuedTrack, SpotifyAuthError, SpotifyClientPort, SpotifyCredentials, SpotifyRateLimited, TokenBundle
 
 AUTHORIZE_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
 CURRENTLY_PLAYING_URL = "https://api.spotify.com/v1/me/player/currently-playing"
+# Needs only user-read-playback-state (Web API reference, "Get the User's Queue"; still
+# available to development-mode apps after the February 2026 changes).
+QUEUE_URL = "https://api.spotify.com/v1/me/player/queue"
 
 SCOPES = "user-read-currently-playing user-read-playback-state"
 
@@ -100,6 +103,37 @@ class SpotifyApiClient(SpotifyClientPort):
             progress_ms=body.get("progress_ms"),
             fetched_at=time.time(),
         )
+
+    async def get_queue(self, access_token: str) -> list[QueuedTrack]:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(
+                QUEUE_URL,
+                # Same language as currently-playing, so the artist names (and the
+                # lyrics lookup they feed) are the ones the track will play with.
+                headers={"Authorization": f"Bearer {access_token}", "Accept-Language": "zh-CN"},
+            )
+        if resp.status_code == 401:
+            raise SpotifyAuthError("access token rejected")
+        if resp.status_code == 429:
+            raise SpotifyRateLimited(_retry_after(resp))
+        resp.raise_for_status()
+        return [
+            QueuedTrack(
+                track_id=item["id"],
+                name=item.get("name") or "",
+                artist=", ".join(a["name"] for a in item.get("artists", [])),
+                duration_ms=item.get("duration_ms"),
+            )
+            for item in resp.json().get("queue") or []
+            if item and item.get("type") == "track" and item.get("id") and item.get("name")
+        ]
+
+
+def _retry_after(resp: httpx.Response) -> float | None:
+    try:
+        return float(resp.headers["Retry-After"])
+    except (KeyError, ValueError):
+        return None
 
 
 def _raise_for_token_status(resp: httpx.Response) -> None:

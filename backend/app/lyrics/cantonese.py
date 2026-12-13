@@ -27,6 +27,8 @@ async def _romanized(db: Session, sources: dict[str, LyricsSourcePort], text: Ly
         return text.romanized
     if text.source not in sources:
         return False
+    if db.in_transaction():
+        db.commit()  # don't hold a read snapshot across the request (lyrics/service.end_read)
     try:
         raw = await sources[text.source].fetch_raw_lyric(text.song_id)
     except Exception:

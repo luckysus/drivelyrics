@@ -56,7 +56,7 @@ def test_deleting_an_account_removes_its_data_but_keeps_shared_fixes(app_client)
     from app.auth.models import AuthSession, User
     from app.core.db import engine
     from app.lyrics.models import TrackMatch, UserTrackSource
-    from app.preferences.models import UserPreferences
+    from app.preferences.models import TrackSyncOffset, UserPreferences
     from app.spotify.models import SpotifyApp
 
     gone, other = app_client(), app_client()
@@ -65,6 +65,9 @@ def test_deleting_an_account_removes_its_data_but_keeps_shared_fixes(app_client)
     uid = gone.get("/api/auth/me").json()["user"]["id"]
     gone.put("/api/preferences", json={"show_translation": True})
     gone.put("/api/spotify/app", json={"client_id": HEX, "client_secret": HEX})
+    gone.put("/api/preferences/track-offset", json={"track_id": "del-1", "offset_ms": 700})
+    other.put("/api/preferences/track-offset", json={"track_id": "del-1", "offset_ms": 300})
+    other_id = other.get("/api/auth/me").json()["user"]["id"]
     with Session(engine) as db:
         db.add(TrackMatch(spotify_track_id="del-1", source="netease", title="T", artist="A", source_song_id="1", match_version=3, manual=True, chosen_by=uid, updated_at=0))
         db.add(UserTrackSource(user_id=uid, spotify_track_id="del-1", source="netease", updated_at=0))
@@ -79,6 +82,8 @@ def test_deleting_an_account_removes_its_data_but_keeps_shared_fixes(app_client)
         assert db.exec(select(AuthSession).where(AuthSession.user_id == uid)).first() is None
         assert db.get(SpotifyApp, uid) is None and db.get(UserPreferences, uid) is None
         assert db.get(UserTrackSource, (uid, "del-1")) is None
+        assert db.get(TrackSyncOffset, (uid, "del-1")) is None
+        assert db.get(TrackSyncOffset, (other_id, "del-1")).offset_ms == 300
         fix = db.get(TrackMatch, ("del-1", "netease"))
         assert fix.manual and fix.source_song_id == "1" and fix.chosen_by is None
     assert other.get("/api/auth/me").json()["user"]["email"] == "staying@example.com"

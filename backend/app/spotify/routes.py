@@ -3,15 +3,26 @@ from fastapi.responses import RedirectResponse
 
 from app.auth.deps import current_user, optional_user
 from app.auth.models import User
+from app.lyrics.prefetch import warm
+from app.lyrics.routes import service as lyrics_service
+from app.lyrics.service import TrackInfo
 from app.spotify.adapter import SpotifyApiClient
-from app.spotify.ports import SpotifyAuthError
+from app.spotify.poller import PollerRegistry
+from app.spotify.ports import QueuedTrack, SpotifyAuthError
 from app.spotify.schemas import SpotifyAppRequest, SpotifyStatusResponse
-from app.spotify.service import REDIRECT_URI, PollerRegistry, SpotifyAccounts, pending_states
+from app.spotify.service import REDIRECT_URI, SpotifyAccounts, pending_states
 
 router = APIRouter(prefix="/api/spotify", tags=["spotify"])
 client = SpotifyApiClient()
 accounts = SpotifyAccounts()
-pollers = PollerRegistry(client, accounts)
+
+
+async def _prefetch_lyrics(user_id: int, upcoming: list[QueuedTrack]) -> None:
+    """The poller's look-ahead → the lyrics cache (the two domains meet only here)."""
+    await warm(lyrics_service, user_id, [TrackInfo(t.track_id, t.name, t.artist, t.duration_ms) for t in upcoming])
+
+
+pollers = PollerRegistry(client, accounts, prefetch=_prefetch_lyrics)
 
 
 def _status(user_id: int) -> SpotifyStatusResponse:

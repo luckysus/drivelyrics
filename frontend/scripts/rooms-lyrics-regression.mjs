@@ -116,10 +116,18 @@ async function capture(browser, origin, options, locale) {
     const timing = page.locator(".timing-button");
     await timing.click();
     await page.locator(".timing-capsule.show").waitFor();
+    // Align mode in and out (builds that have it, 2026-12-13): no LyricsView render either.
+    const align = page.locator(".timing-capsule.show button[aria-pressed]");
+    if (await align.count()) {
+      await align.click();
+      await page.locator(".timing-hint").waitFor();
+      await align.click();
+      await page.locator(".timing-hint").waitFor({ state: "detached" });
+    }
     await timing.click();
     await page.locator(".timing-capsule.show").waitFor({ state: "hidden" });
     const final = await page.evaluate(() => window.lyricRenders);
-    assert.equal(final - initial, 0, "Opening and closing timing re-rendered LyricsView");
+    assert.equal(final - initial, 0, "Opening and closing timing (and Align) re-rendered LyricsView");
     assert.deepEqual(errors, []);
     return { image, screen, viewport, renders: final - initial };
   } finally {

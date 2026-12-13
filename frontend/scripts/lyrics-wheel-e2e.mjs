@@ -3,6 +3,9 @@
 // backend/tests/fixtures/rooms_provider.py (a "wheel" search gets its two long songs)
 // and the built frontend. See AGENTS.md, "Manual scroll" and "Testing".
 //
+// Scrolls here stay small enough to keep the line playing now on screen (the 5 s
+// snap-back); scrolling far (the "Back to now" button) is lyrics-scroll-far-e2e.mjs.
+//
 // Env: BASE (required), SHOTS=dir (screenshots), ONLY=now,search,tap,untimed,guest,drag,others
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -82,6 +85,16 @@ const playing = (page) => page.waitForFunction(() => {
   const n = Number(document.querySelector(".lyrics-line.active .lyrics-line-text")?.textContent?.split(" ").at(-1));
   return n >= 8 && n <= 10;
 }, null, { timeout: 30_000 });
+/** Right after a push at 30 s: line 8 or 9 only — the line before the push (10 or later)
+ *  must not count, or the clock jumps back after the scroll and leaves the line far off
+ *  screen ("Back to now" instead of the snap-back). */
+const pushedLine = async (page) => {
+  await page.waitForFunction(() => {
+    const n = Number(document.querySelector(".lyrics-line.active .lyrics-line-text")?.textContent?.split(" ").at(-1));
+    return n >= 8 && n <= 9;
+  }, null, { timeout: 30_000 });
+  await sleep(500); // the line's glide
+};
 const activeIs = (page, text, timeout = 20_000) =>
   page.locator(".lyrics-line.active .lyrics-line-text").getByText(text, { exact: true }).waitFor({ timeout });
 
@@ -148,6 +161,9 @@ async function trackpad(page, direction, events = 40) {
   }
 }
 
+/** The "Back to now" button's state: null while hidden (lyrics-scroll-far-e2e.mjs tests it). */
+const backShown = (page) => page.evaluate(() => document.querySelector(".lyrics-back")?.dataset.place ?? null);
+
 const near = (a, b, tolerance, label) => assert.ok(Math.abs(a - b) <= tolerance, `${label}: ${a} vs ${b}`);
 
 /** ms from the last wheel event until the track's offset leaves `from` (the snap-back starting). */
@@ -173,6 +189,8 @@ async function checkLimits(page, label, pattern) {
   assert.ok(past > b.max && past < b.max + b.height, `${label}: top rubber-band ${past}, max ${b.max}`);
   await sleep(REST_MS + 400 + 700);
   near(await offset(page), (await bounds(page)).max, 1, `${label}: sprang back to the first line`);
+  // Following, the line playing now (line 8 or later) is far below the first: Back to now, no return.
+  if (!(await page.locator(".lyrics-viewport.static").count())) assert.equal(await backShown(page), "below", `${label}: no Back to now at the top`);
   if (pattern === "trackpad") for (let i = 0; i < 14; i++) await trackpad(page, 1, 30);
   else await mouseWheel(page, 60);
   const below = await offset(page);
@@ -246,21 +264,23 @@ async function nowPlaying(browser) {
   const { page, push } = await feedScreen(browser);
   for (const pattern of ["mouse", "trackpad"]) {
     await push(30_000);
-    await playing(page);
+    await pushedLine(page);
     const renders = await page.evaluate(() => window.lyricRenders);
     await hoverLyrics(page);
-    await page.mouse.wheel(0, 120); // the gesture's first event freezes the highlight
+    await page.mouse.wheel(0, 60); // the gesture's first event freezes the highlight
     const frozen = await active(page);
     const first = await offset(page);
-    if (pattern === "mouse") await mouseWheel(page, 2);
-    else await trackpad(page, 1);
+    // Small enough that the line playing now stays on screen: the 5 s snap-back.
+    if (pattern === "mouse") await mouseWheel(page, 1);
+    else await trackpad(page, 1, 5);
     const moved = await offset(page);
-    if (pattern === "mouse") near(moved, first - 240, 1, "mouse: each notch = 120 px, applied at once");
-    else assert.ok(moved < first - 150, `trackpad: lyrics moved ${moved - first}`);
+    if (pattern === "mouse") near(moved, first - 120, 1, "mouse: each notch = 120 px, applied at once");
+    else assert.ok(moved < first - 100, `trackpad: lyrics moved ${moved - first}`);
     await pageStill(page, `now ${pattern}`);
     await shot(page, `now-${pattern}-scrolled`);
     // Highlight frozen while the clock moves on (a line every 4 s).
     await sleep(4_000);
+    assert.equal(await backShown(page), null, `${pattern}: Back to now shown for a small scroll`);
     assert.equal(await active(page), frozen, `${pattern}: highlight should stay frozen`);
     near(await offset(page), moved, 1, `${pattern}: view stays put while resting`);
     assert.equal(await page.evaluate(() => window.lyricRenders) - renders, 0, `${pattern}: LyricsView re-rendered while scrolling`);
@@ -274,10 +294,10 @@ async function nowPlaying(browser) {
 
   // A new wheel event restarts the 5 s.
   await push(30_000);
-  await playing(page);
+  await pushedLine(page);
   await sleep(500);
   await hoverLyrics(page);
-  await mouseWheel(page, 2);
+  await mouseWheel(page, 1);
   await sleep(3_000);
   await mouseWheel(page, 1);
   const last = await offset(page);
@@ -303,20 +323,22 @@ async function dragAndWheel(browser) {
   await page.mouse.wheel(0, 120);
   const frozen = await active(page);
   const start = await offset(page);
-  await mouseWheel(page, 2);
+  await mouseWheel(page, 1);
   const wheeled = await offset(page);
-  near(wheeled, start - 240, 1, "wheel before drag");
+  near(wheeled, start - 120, 1, "wheel before drag");
   await page.mouse.down();
-  for (let y = 0; y <= 100; y += 10) await page.mouse.move(cx, cy + y, { steps: 1 });
+  for (let y = 0; y <= 150; y += 10) await page.mouse.move(cx, cy + y, { steps: 1 });
   await sleep(200); // stop before lifting: no fling
   await page.mouse.up();
-  near(await offset(page), wheeled + 100, 2, "drag after wheel moves 1:1");
+  near(await offset(page), wheeled + 150, 2, "drag after wheel moves 1:1");
   // The wheel right after a drag.
   const dragged = await offset(page);
   await mouseWheel(page, 1);
   near(await offset(page), dragged - 120, 1, "wheel after drag");
-  // Still manual: snaps back 5 s after the wheel's rest.
+  // Still manual, the line playing now still on screen: snaps back 5 s after the wheel's rest.
   assert.equal(await active(page), frozen);
+  await sleep(REST_MS + 300);
+  assert.equal(await backShown(page), null, "drag+wheel: Back to now shown");
   const back = await untilMoves(page, await offset(page));
   assert.ok(back > SNAP_MS - 300, `drag+wheel snap-back after ${back}`);
   // A touch drag still works on a phone (pointer events, unchanged).
@@ -424,12 +446,13 @@ async function search(browser) {
   for (const pattern of ["mouse", "trackpad"]) {
     await sleep(1_000); // let the tap's glide finish
     await hoverLyrics(page);
-    await page.mouse.wheel(0, 120);
+    await page.mouse.wheel(0, 60);
     const frozen = await active(page);
-    if (pattern === "mouse") await mouseWheel(page, 2);
-    else await trackpad(page, 1, 30);
+    if (pattern === "mouse") await mouseWheel(page, 1);
+    else await trackpad(page, 1, 5);
     const wheeled = await offset(page);
     await sleep(2_000);
+    assert.equal(await backShown(page), null, `play-along ${pattern}: Back to now shown for a small scroll`);
     assert.equal(await active(page), frozen, `play-along ${pattern}: highlight frozen`);
     assert.equal(await writes(page), 1, `play-along ${pattern}: re-anchored`);
     const back = await untilMoves(page, wheeled);
@@ -577,17 +600,18 @@ async function guest(browser) {
   await sleep(500);
   for (const pattern of ["mouse", "trackpad"]) {
     await push(30_000);
-    await playing(page);
+    await pushedLine(page);
     await hoverLyrics(page);
-    await page.mouse.wheel(0, 120);
+    await page.mouse.wheel(0, 60);
     const frozen = await active(page);
     const first = await offset(page);
-    if (pattern === "mouse") await mouseWheel(page, 2);
-    else await trackpad(page, 1);
+    if (pattern === "mouse") await mouseWheel(page, 1);
+    else await trackpad(page, 1, 5);
     const moved = await offset(page);
-    assert.ok(moved < first - 150, `guest ${pattern}: moved ${moved - first}`);
+    assert.ok(moved < first - 100, `guest ${pattern}: moved ${moved - first}`);
     await pageStill(page, `guest ${pattern}`);
     await sleep(4_000);
+    assert.equal(await backShown(page), null, `guest ${pattern}: Back to now shown for a small scroll`);
     assert.equal(await active(page), frozen, `guest ${pattern}: highlight frozen`);
     const after = await untilMoves(page, moved);
     console.log(`guest ${pattern}: snap-back ${Math.round(after)} ms after the last wheel event`);

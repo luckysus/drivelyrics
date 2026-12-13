@@ -12,7 +12,8 @@ from app.feed.service import FeedRegistry
 from app.feed.store import FeedStore
 from app.nowplaying.schemas import Source, SourcesResponse
 from app.preferences.service import get_preferences
-from app.spotify.service import PollerRegistry, SpotifyAccounts
+from app.spotify.poller import PollerRegistry
+from app.spotify.service import SpotifyAccounts
 
 
 def effective_source(selected: str, spotify_connected: bool, feed_enabled: bool) -> Source | None:

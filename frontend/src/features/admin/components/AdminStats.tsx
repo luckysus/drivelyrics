@@ -124,7 +124,7 @@ export function AdminStats() {
 
           <Section title={`Lyrics since restart (${ago(stats.counters_since)})`}>
             <StatsTable
-              head={["Lookups from cache", "Lookups that searched", "Shown by source", "Provider errors", "Picks"]}
+              head={["Lookups from cache", "Lookups that searched", "Shown by source", "Provider errors", "Picks", "Prefetched (searched · cached)", "Queue reads (429 · errors)"]}
               rows={[
                 [
                   c.cached ?? 0,
@@ -132,6 +132,8 @@ export function AdminStats() {
                   shown.map(([k, v]) => `${k.slice(6)} ${v}`).join(" · ") || "—",
                   errors.map(([k, v]) => `${k.slice(6)} ${v}`).join(" · ") || "none",
                   c.picks ?? 0,
+                  `${c["prefetch:searched"] ?? 0} · ${c["prefetch:cached"] ?? 0}`,
+                  `${c["queue:requests"] ?? 0} (${c["queue:rate_limited"] ?? 0} · ${c["queue:errors"] ?? 0})`,
                 ],
               ]}
             />

@@ -2,10 +2,10 @@ import asyncio
 
 import pytest
 
-from app.spotify import service as spotify_service
+from app.spotify import poller as spotify_service
 from app.core.nowplaying import DISCONNECTED, RESUBSCRIBE, NowPlaying
 from app.spotify.ports import SpotifyAuthError, SpotifyCredentials, TokenBundle
-from app.spotify.service import PollerRegistry
+from app.spotify.poller import PollerRegistry
 
 
 class FakeAccounts:

@@ -4,6 +4,8 @@ import { computeActiveIndex } from "../lib/activeIndex";
 import { jyutpingSyllables } from "../lib/jyutping";
 import { FLING_EASING, SETTLE_EASING, SETTLE_MS, fling, releaseVelocity, rubberBand, type Sample } from "../lib/fling";
 import { WheelRest, handlesWheel, unRubberBand, wheelDeltaPx, wheelStep } from "../lib/wheel";
+import { linePlace, type LinePlace } from "../lib/scrollRest";
+import { useI18n } from "../../../i18n";
 import "./LyricsView.css";
 
 const TICK_MS = 200;
@@ -21,7 +23,8 @@ const STATIC_EDGE = 0.25; // static view: how far in from the top/bottom the fir
  * highlight both freeze where they were when the drag started — matches how most
  * lyric apps behave, and is simpler than trying to keep the highlight live while the
  * viewport is under the user's control). A tap (no meaningful movement) snaps back
- * immediately; an actual drag snaps back automatically 5s after the scroll comes to rest.
+ * immediately; an actual drag snaps back automatically 5s after the scroll comes to rest
+ * (unless it was scrolled far — below).
  * Releasing mid-swipe keeps gliding and slows down like a phone list (lib/fling.ts: one
  * CSS transition, still no per-frame JS); past the first or last line the drag resists
  * and springs back. Touching during a glide stops it where it is.
@@ -31,6 +34,12 @@ const STATIC_EDGE = 0.25; // static view: how far in from the top/bottom the fir
  * inertia), through the same rubber-band; ~150 ms without one counts as the release
  * (spring back, then the 5 s snap-back). ctrl+wheel (zoom) and sideways scrolling are
  * left to the browser.
+ *
+ * Scrolled far (following only, lib/scrollRest.ts): when the scroll comes to rest with the
+ * line playing now out of sight, nothing returns by itself — a "Back to now" button
+ * appears instead (shown and hidden through a data attribute, no React state); with
+ * the line still on screen, the 5 s snap-back as above. Every rest decides again, so
+ * scrolling the line back into view by hand hides the button and restarts the 5 s.
  *
  * Scrolling only ever browses (owner, 2026-12-09): a drag or a wheel never tells the
  * parent anything. Only a tap on a line does (`onLineTap`).
@@ -63,6 +72,7 @@ export function LyricsView({
    *  play-along (static or following). Following, the view then snaps to the clock. */
   onLineTap?: (line: LyricLine) => void;
 }) {
+  const { t } = useI18n();
   const following = nowPlayingRef !== undefined || readPositionMs !== undefined;
   const syncOffsetRef = useRef(syncOffsetMs); // read by the tick; a change needs no restart
   syncOffsetRef.current = syncOffsetMs;
@@ -84,7 +94,8 @@ export function LyricsView({
   const mountedRef = useRef(false);
   const prevLinesRef = useRef(lines);
   const glidingUntilRef = useRef(0); // performance.now() at which the current fling ends
-  const resetTimerRef = useRef<number | null>(null);
+  const resetTimerRef = useRef<number | null>(null); // the rest decision during a glide, then the 5 s snap-back
+  const backRef = useRef<HTMLButtonElement>(null);
 
   // Translations are matched to the original lines by timestamp, not by array index —
   // NetEase's tlyric cue count doesn't always match the original 1:1 (instrumental
@@ -107,12 +118,14 @@ export function LyricsView({
       lineElsRef.current.forEach((el) => el?.classList.remove("active"));
       activeIndexRef.current = -1;
       isManualRef.current = false;
+      showBack(backRef.current, null);
       if (trackRef.current) trackRef.current.style.transition = following ? "" : "none";
       return;
     }
     activeIndexRef.current = -1;
     currentOffsetRef.current = 0;
     isManualRef.current = false;
+    showBack(backRef.current, null);
     lineElsRef.current.forEach((el) => el?.classList.remove("active"));
     glidingUntilRef.current = 0;
     const first = lineElsRef.current[0];
@@ -177,13 +190,22 @@ export function LyricsView({
     const resetToAuto = () => {
       clearResetTimer();
       isManualRef.current = false;
+      showBack(backRef.current, null);
       if (trackRef.current) trackRef.current.style.transition = "";
       applyActiveIndex(computeCurrentIndex(), true);
     };
 
-    const scheduleResetTimer = (afterMs = 0) => {
-      clearResetTimer();
-      resetTimerRef.current = window.setTimeout(resetToAuto, MANUAL_RESET_MS + afterMs);
+    /** The scroll has come to rest (following): back in 5 s if the line playing now is
+     *  still on screen, else the "Back to now" button and no automatic return. */
+    const settle = () => {
+      resetTimerRef.current = null;
+      const index = computeCurrentIndex();
+      const line = index >= 0 ? lineElsRef.current[index] : null;
+      const height = viewportRef.current?.clientHeight ?? 0;
+      // No line playing yet (before the first, nothing playing): nowhere to be lost from.
+      const place = line && height ? linePlace(line.offsetTop + line.clientHeight / 2, currentOffsetRef.current, height) : "in";
+      showBack(backRef.current, place === "in" ? null : place);
+      if (place === "in") resetTimerRef.current = window.setTimeout(resetToAuto, MANUAL_RESET_MS);
     };
 
     /** How far the track may scroll: following, the first / last line centered; static,
@@ -225,7 +247,10 @@ export function LyricsView({
     /** A drag let go or a wheel come to rest, `glideMs` before the track stops moving. */
     const released = (glideMs: number) => {
       glidingUntilRef.current = glideMs ? performance.now() + glideMs : 0;
-      if (following) scheduleResetTimer(glideMs); // 5s after it comes to rest, back to the current line
+      if (!following) return;
+      clearResetTimer();
+      if (glideMs) resetTimerRef.current = window.setTimeout(settle, glideMs);
+      else settle();
     };
 
     /** Past the first or last line: spring back. Returns how long that takes. */
@@ -316,6 +341,8 @@ export function LyricsView({
     viewport?.addEventListener("pointerup", endDrag);
     viewport?.addEventListener("pointercancel", endDrag);
     viewport?.addEventListener("wheel", onWheel, { passive: false });
+    const back = backRef.current;
+    back?.addEventListener("click", resetToAuto);
 
     tick();
     const id = window.setInterval(tick, TICK_MS);
@@ -324,6 +351,7 @@ export function LyricsView({
       clearResetTimer();
       wheelRest.cancel();
       viewport?.removeEventListener("wheel", onWheel);
+      back?.removeEventListener("click", resetToAuto);
       viewport?.removeEventListener("pointerdown", onPointerDown);
       viewport?.removeEventListener("pointermove", onPointerMove);
       viewport?.removeEventListener("pointerup", endDrag);
@@ -342,36 +370,54 @@ export function LyricsView({
   }
 
   return (
-    <div className={following ? "lyrics-viewport" : "lyrics-viewport static"} ref={viewportRef}>
-      <div className="lyrics-track" ref={trackRef}>
-        {lines.map((line, i) => {
-          const translation = showTranslation ? translationByTime.get(line.t) : undefined;
-          const jyutping = showJyutping ? romanizationByTime.get(line.t) : undefined;
-          return (
-            <div
-              key={line.t + "-" + i}
-              className="lyrics-line"
-              ref={(el) => {
-                lineElsRef.current[i] = el;
-              }}
-            >
-              <div className="lyrics-line-text">{line.text || " "}</div>
-              {jyutping ? (
-                <div className="lyrics-line-romanization">
-                  {jyutpingSyllables(jyutping).map((s, j) => (
-                    <span key={j}>
-                      {j > 0 ? " " : null}
-                      {s.base}
-                      {s.tone ? <span className="tone">{s.tone}</span> : null}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-              {translation ? <div className="lyrics-line-translation">{translation}</div> : null}
-            </div>
-          );
-        })}
+    <div className="lyrics-view">
+      <div className={following ? "lyrics-viewport" : "lyrics-viewport static"} ref={viewportRef}>
+        <div className="lyrics-track" ref={trackRef}>
+          {lines.map((line, i) => {
+            const translation = showTranslation ? translationByTime.get(line.t) : undefined;
+            const jyutping = showJyutping ? romanizationByTime.get(line.t) : undefined;
+            return (
+              <div
+                key={line.t + "-" + i}
+                className="lyrics-line"
+                ref={(el) => {
+                  lineElsRef.current[i] = el;
+                }}
+              >
+                <div className="lyrics-line-text">{line.text || " "}</div>
+                {jyutping ? (
+                  <div className="lyrics-line-romanization">
+                    {jyutpingSyllables(jyutping).map((s, j) => (
+                      <span key={j}>
+                        {j > 0 ? " " : null}
+                        {s.base}
+                        {s.tone ? <span className="tone">{s.tone}</span> : null}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+                {translation ? <div className="lyrics-line-translation">{translation}</div> : null}
+              </div>
+            );
+          })}
+        </div>
       </div>
+      {following ? (
+        // Outside the viewport: its mask would fade the button, and its pointer handlers must not see the tap.
+        <button type="button" className="lyrics-back" ref={backRef}>
+          <svg className="lyrics-back-arrow" viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
+            <path d="M12 5v14M5 12l7 7 7-7" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          {t.app.backToNow}
+        </button>
+      ) : null}
     </div>
   );
+}
+
+/** Show the "Back to now" button pointing towards the line (`above`/`below`), or hide it. */
+function showBack(button: HTMLButtonElement | null, place: Exclude<LinePlace, "in"> | null) {
+  if (!button) return;
+  if (place) button.dataset.place = place;
+  else delete button.dataset.place;
 }

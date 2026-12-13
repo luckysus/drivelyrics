@@ -1,7 +1,7 @@
 """Loopback-only lyrics provider for the rooms and lyrics-wheel browser tests.
 
-A search whose keywords mention "wheel" gets two long songs instead (the wheel test
-scrolls them): one timed, one without timing. One mentioning "cantonese" gets an
+A search whose keywords mention "wheel" gets long songs instead (the wheel test
+scrolls them): one timed, one without timing, and the timed one again 2 s later. One mentioning "cantonese" gets an
 invented Cantonese song with an English translation (both Translation and Jyutping
 chips on the search screen, for the header width checks)."""
 
@@ -20,6 +20,9 @@ LYRICS = {
 }
 WHEEL_SONGS = [
     {"id": 303, "name": "Wheel Of Lanterns", "artists": [{"name": "Paper Boats"}], "duration": 120_000},
+    # Another timed version, 2 s later than 303 (align-e2e picks it by hand; its title keeps
+    # it from being matched automatically). Before 404: lyrics-wheel-e2e previews the last hit.
+    {"id": 606, "name": "Lanterns On The Wheel", "artists": [{"name": "Paper Boats"}], "duration": 120_000},
     {"id": 404, "name": "Plain Wheel Song", "artists": [{"name": "Paper Boats"}], "duration": 120_000},
 ]
 WHEEL_LINES = [f"Lantern line {n}" for n in range(1, 25)]  # cues every 4 s from 1 s
@@ -51,6 +54,9 @@ def fixture(path: str) -> tuple[int, object]:
         song_id = params.get("id", [""])[0]
         if song_id == "303":
             cues = (f"[{(1 + 4 * i) // 60:02}:{(1 + 4 * i) % 60:02}.00]{line}" for i, line in enumerate(WHEEL_LINES))
+            return 200, {"lrc": {"lyric": "\n".join(cues)}}
+        if song_id == "606":
+            cues = (f"[{(3 + 4 * i) // 60:02}:{(3 + 4 * i) % 60:02}.00]{line}" for i, line in enumerate(WHEEL_LINES))
             return 200, {"lrc": {"lyric": "\n".join(cues)}}
         if song_id == "404":
             return 200, {"lrc": {"lyric": "\n".join(f"Plain line {n}" for n in range(1, 25))}}

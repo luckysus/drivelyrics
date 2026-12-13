@@ -525,6 +525,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/preferences/track-offset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Write Track Offset
+         * @description The reader's own lyrics timing for one track (0 clears it). It is read back with
+         *     that track's lyrics (`LyricsResponse.track_offset_ms`), so a track change costs no
+         *     extra request.
+         */
+        put: operations["write_track_offset_api_preferences_track_offset_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/stats": {
         parameters: {
             query?: never;
@@ -1520,6 +1542,11 @@ export interface components {
             romanization_lines: components["schemas"]["LyricLineSchema"][];
             /** Synced */
             synced: boolean;
+            /**
+             * Track Offset Ms
+             * @default 0
+             */
+            track_offset_ms: number;
         };
         /**
          * MeResponse
@@ -2013,6 +2040,24 @@ export interface components {
             name: string;
             /** Rows */
             rows: number;
+        };
+        /** TrackOffsetResponse */
+        TrackOffsetResponse: {
+            /** Track Id */
+            track_id: string;
+            /** Offset Ms */
+            offset_ms: number;
+        };
+        /**
+         * TrackOffsetUpdate
+         * @description One track's own lyrics timing, ms, positive = earlier; added to sync_offset_ms.
+         *     0 clears it.
+         */
+        TrackOffsetUpdate: {
+            /** Track Id */
+            track_id: string;
+            /** Offset Ms */
+            offset_ms: number;
         };
         /** TrackRow */
         TrackRow: {
@@ -3095,6 +3140,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreferencesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    write_track_offset_api_preferences_track_offset_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackOffsetUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackOffsetResponse"];
                 };
             };
             /** @description Validation Error */

@@ -1,3 +1,10 @@
+/* Holds the viewport and the "Back to now" button: same box as the viewport, so the
+   lyrics area doesn't move by a pixel. */
+.lyrics-view {
+  position: relative;
+  height: 100%;
+}
+
 .lyrics-viewport {
   position: relative;
   height: 100%;
@@ -70,4 +77,62 @@
   vertical-align: super;
   line-height: 0;
   margin-left: 0.05em;
+}
+
+/* "Back to now": scrolled far from the line playing now, the view stays put and this
+   offers the way back (lib/scrollRest.ts). An overlay at the bottom of the lyrics, in
+   the viewport's faded edge — never over the centre, where the current line returns —
+   so showing it moves nothing. Car-sized: 64 px tall, readable from the driver's seat.
+   Hidden = invisible and untouchable; only opacity/transform animate. */
+.lyrics-back {
+  position: absolute;
+  left: 50%;
+  bottom: 1.25rem;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 64px;
+  padding: 0 1.75rem 0 1.4rem;
+  border: none;
+  border-radius: 999px;
+  background: var(--color-active);
+  color: var(--color-bg);
+  font-family: var(--font-family);
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  touch-action: manipulation;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(-50%, 12px, 0);
+  transition: opacity 180ms ease-out, transform 180ms ease-out, visibility 0s linear 180ms;
+}
+
+.lyrics-back[data-place] {
+  opacity: 1;
+  visibility: visible;
+  transform: translate3d(-50%, 0, 0);
+  transition: opacity 180ms ease-out, transform 180ms ease-out, visibility 0s;
+}
+
+.lyrics-back:active {
+  background: var(--color-fg-dim);
+}
+
+.lyrics-back:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+/* The arrow points to where the line playing now is. */
+.lyrics-back-arrow {
+  flex: none;
+}
+
+.lyrics-back[data-place="above"] .lyrics-back-arrow {
+  transform: rotate(180deg);
 }

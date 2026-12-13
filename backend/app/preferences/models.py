@@ -20,3 +20,17 @@ class UserPreferences(SQLModel, table=True):
     now_playing_source: str = Field(default="spotify", sa_column_kwargs={"server_default": "spotify"})
     # Lyrics timing nudge for every source, ms: positive = lines change earlier.
     sync_offset_ms: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+
+
+class TrackSyncOffset(SQLModel, table=True):
+    """Lyrics timing for one track, one reader (owner 2026-12-13): set by tapping the line
+    being sung (the lyrics screen's "Align") or its ± buttons, applied whenever that
+    track plays, on top of `UserPreferences.sync_offset_ms` (the device's latency).
+    Same sign: positive = lines change earlier. `track_id` is the now-playing id — a
+    Spotify id or a feed's `feed:<sha1>` — the id space TrackMatch/UserTrackSource use.
+    No row = 0 (clearing deletes it)."""
+
+    user_id: int = Field(primary_key=True, foreign_key="users.id")
+    track_id: str = Field(primary_key=True)
+    offset_ms: int
+    updated_at: float

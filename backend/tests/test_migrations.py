@@ -220,3 +220,27 @@ def test_v9_creates_rooms_and_dispatch_without_resetting_feed_usage(tmp_path):
         assert db.get(FeedUsage, (1, "2026-11")).fetches == 42
         assert db.get(FeedDispatch, 1) is None
         assert db.exec(select(Room)).all() == []
+
+
+def test_v10_adds_per_track_offsets_and_keeps_preferences(tmp_path):
+    from app.preferences.models import TrackSyncOffset, UserPreferences
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'v9.db'}")
+    with engine.begin() as conn:
+        User.__table__.create(conn)
+        UserPreferences.__table__.create(conn)
+        conn.exec_driver_sql("PRAGMA user_version = 9")
+    with Session(engine) as db:
+        db.add(User(id=1, email="offset-owner@example.com", created_at=0))
+        db.add(UserPreferences(user_id=1, sync_offset_ms=750))
+        db.commit()
+
+    migrations.migrate(engine)
+    migrations.migrate(engine)
+    with engine.connect() as conn:
+        assert conn.execute(text("PRAGMA user_version")).scalar_one() == len(migrations.STEPS) == 10
+    with Session(engine) as db:
+        assert db.get(UserPreferences, 1).sync_offset_ms == 750
+        db.add(TrackSyncOffset(user_id=1, track_id="feed:x", offset_ms=-1200, updated_at=0))
+        db.commit()
+        assert db.get(TrackSyncOffset, (1, "feed:x")).offset_ms == -1200

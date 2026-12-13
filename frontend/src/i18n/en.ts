@@ -138,14 +138,14 @@ export const en = {
   },
   privacy: {
     title: "Privacy",
-    updated: "Last updated November 30, 2026",
+    updated: "Last updated December 13, 2026",
     sections: [
       {
         h: "What we store",
         p: [
           "Your email address and name, from Google or GitHub sign-in — nothing else (both also send a profile picture link; we discard it) — or just your email if you sign in with a code. We use them only to identify your account. Whichever way you sign in, the same email is the same account.",
           "The Spotify developer app Client ID and Client secret you enter, and the Spotify access and refresh tokens from connecting it. The secret and tokens are encrypted at rest.",
-          "Your display preferences, and the lyric fixes and per-song source choices you make.",
+          "Your display preferences, and the lyric fixes, per-song source choices and per-song lyrics timing you make.",
           "Sign-in sessions: a random token in a cookie (we keep only a hash of it) and the browser's user-agent string, so you can tell your devices apart.",
           "If you use the now-playing feed: your feed tokens (only a hash of each), their names and when they were last used; your webhook URL and its signing secret (encrypted); your fetch limits, how many fetches were sent each month, what is left of the hourly limit and when the last fetch was sent. What you last pushed is kept in memory only, never written to disk.",
         ],
@@ -226,6 +226,7 @@ export const en = {
     wrongLyrics: "Wrong lyrics?",
     // Lyrics without timestamps (picked by hand, or a search result): shown, not followed.
     noTiming: "No timing — scroll by hand",
+    backToNow: "Back to now", // scrolled far from the line playing now (LyricsView)
     noTimingTag: "No timing",
     openSearch: "Search lyrics",
     sourceLabels: { spotify: "Spotify", feed: "Feed" } as Record<string, string>,
@@ -239,6 +240,15 @@ export const en = {
       reset: "Reset",
       stepEarlier: "Lyrics 0.25 s earlier",
       stepLater: "Lyrics 0.25 s later",
+      // Per-song timing (owner 2026-12-13): which offset ± change, and "Align".
+      allSongs: "All songs",
+      thisSong: "This song",
+      stepEarlierSong: "This song 0.25 s earlier",
+      stepLaterSong: "This song 0.25 s later",
+      align: "Align",
+      alignHint: "Tap the line being sung now",
+      cancel: "Cancel",
+      clearSong: "Clear for this song",
     },
     nothingPlayingFeed: "Nothing playing — waiting for your feed",
     refresh: "Refresh now playing",

@@ -12,9 +12,11 @@ export interface LyricsData {
   romanizationLines: LyricsPayload["romanization_lines"];
   /** false: plain lyrics, each line's `t` is its index — shown static, never followed. */
   synced: boolean;
+  /** The reader's own timing for this track (added to the global sync offset), ms. */
+  trackOffsetMs: number;
 }
 
-const EMPTY: LyricsData = { lines: [], translationLines: [], source: "", songId: "", manual: false, cantonese: false, romanizationLines: [], synced: true };
+const EMPTY: LyricsData = { lines: [], translationLines: [], source: "", songId: "", manual: false, cantonese: false, romanizationLines: [], synced: true, trackOffsetMs: 0 };
 
 export function toLyricsData(body: LyricsPayload): LyricsData {
   return {
@@ -26,6 +28,7 @@ export function toLyricsData(body: LyricsPayload): LyricsData {
     cantonese: body.cantonese,
     romanizationLines: body.romanization_lines,
     synced: body.synced,
+    trackOffsetMs: body.track_offset_ms ?? 0,
   };
 }
 
@@ -102,5 +105,16 @@ export function useLyrics(track: TrackRef | null, sourceKey: string) {
     [trackId, sourceKey],
   );
 
-  return { ...data, loading, error, replace, resolved: key !== null && dataKey === key };
+  /** A saved per-song timing: every cached copy of this track's lyrics carries it, so the
+   *  track coming back later in this page load starts with it. */
+  const patchTrackOffset = useCallback((id: string, ms: number) => {
+    for (const [k, v] of cache) if (k.startsWith(`${id}|`)) cache.set(k, { ...v, trackOffsetMs: ms });
+    setData((current) =>
+      current.dataKey?.startsWith(`${id}|`) && current.data.trackOffsetMs !== ms
+        ? { ...current, data: { ...current.data, trackOffsetMs: ms } }
+        : current,
+    );
+  }, []);
+
+  return { ...data, loading, error, replace, patchTrackOffset, resolved: key !== null && dataKey === key };
 }

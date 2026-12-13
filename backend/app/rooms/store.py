@@ -10,6 +10,7 @@ from sqlmodel import Session, select
 from app.auth.models import AuthSession
 from app.core.db import engine
 from app.preferences.models import UserPreferences
+from app.preferences.service import track_offset
 from app.rooms.models import Room
 from app.rooms.schemas import RoomFence, RoomLeaseRequest, RoomLive, RoomPresentation, RoomSearch, RoomStart
 from app.rooms.security import code_hash, new_code
@@ -105,6 +106,11 @@ class RoomStore:
         with Session(engine) as db:
             prefs = db.get(UserPreferences, owner_id)
             return prefs.sync_offset_ms if prefs else baseline
+
+    def track_offset(self, owner_id: int, track_id: str) -> int:
+        """The owner's own timing for one track (added to `offset` for live lyrics)."""
+        with Session(engine) as db:
+            return track_offset(db, owner_id, track_id)
 
     @staticmethod
     def _write() -> Session:

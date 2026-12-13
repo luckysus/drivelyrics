@@ -396,3 +396,45 @@ def test_account_deletion_removes_the_room(app_client):
         assert db.get(Room, invite["room"]["id"]) is None
     assert guest.post(BASE + "/join", json={"code": invite["code"]}).status_code == 404
     assert guest.get(BASE + "/lyrics?revision=1", headers=bearer(grant)).status_code == 410
+
+
+async def test_live_host_offset_adds_the_owners_timing_for_the_shown_track(owner, monkeypatch):
+    from app.preferences.models import UserPreferences
+    from app.preferences.service import set_track_offset
+
+    async def no_lyrics(*args):
+        return None
+
+    bus = Broadcaster()
+    monkeypatch.setattr(upstream, "subscribe", lambda user_id, source: (bus.subscribe(), lambda stop: None))
+    monkeypatch.setattr(runtime.lyrics, "automatic", no_lyrics)
+    with Session(engine) as db:
+        db.add(UserPreferences(user_id=owner.id, sync_offset_ms=500))
+        db.commit()
+        set_track_offset(db, owner.id, "feed:aligned", 1_250)
+    service = RoomService()
+    invite = await service.create(owner, model_start({"mode": "live", "source": "feed"}))
+    _, row = service.admission.read(service.admission.join("fixture", invite.code).grant)
+    room = service.runtime.get(row)
+    room.add_guest("tab", now_ms() + 30_000)
+
+    def play(track_id):
+        bus.publish(NowPlaying(True, track_id, track_id, "a", None, 200_000, 1_000, now_ms() / 1000, source="feed"))
+
+    play("feed:aligned")
+    await asyncio.sleep(0)
+    assert room.snapshot.host_offset_ms == 1_750  # with the frame, not a tick later
+    play("feed:other")
+    await asyncio.sleep(0)
+    assert room.snapshot.host_offset_ms == 500
+    play("feed:aligned")
+    await asyncio.sleep(0)
+    with Session(engine) as db:
+        set_track_offset(db, owner.id, "feed:aligned", -300)
+    room.tick()
+    assert room.snapshot.host_offset_ms == 200
+    await service.present(owner, RoomPresentationUpdate.model_validate({
+        **fence(invite.model_dump()), "presentation": search_value(),
+    }))
+    assert room.snapshot.host_offset_ms == 500  # Search: the global only
+    await service.runtime.stop()

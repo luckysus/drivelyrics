@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useMemo, useState } from "react";
+import { Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { useNowPlayingStream } from "../api/useNowPlayingStream";
 import { toLyricsData, useLyrics } from "../api/useLyrics";
 import { api, ApiError } from "../../../lib/api";
@@ -11,11 +11,14 @@ import { RefreshIsland } from "./RefreshIsland";
 import { LyricsHeaderActions, LyricsSettings } from "./LyricsHeaderActions";
 import { SourceGlyph } from "./SourceGlyph";
 import { SyncOffsetControl } from "./SyncOffsetControl";
+import { useTrackOffset } from "../hooks/useTrackOffset";
+import { alignOffset } from "../lib/syncOffset";
+import { playbackPosition } from "../lib/playbackPosition";
 import { LoadingSpinner } from "../../../components/ui/LoadingSpinner";
 import { Button } from "../../../components/ui/Button";
 import { usePreferences } from "../../preferences/api/usePreferences";
 import type { User } from "../../auth/types";
-import type { LyricsPayload, TrackRef } from "../types";
+import type { LyricLine, LyricsPayload, TrackRef } from "../types";
 import { useI18n } from "../../../i18n";
 import { lazyKit } from "../../../components/ui/lazyKit";
 import { LiveRoomButton } from "../../rooms/host/LiveRoomButton";
@@ -64,7 +67,7 @@ export function NowPlayingScreen({
   // What decides the server's source order for this user (backend: source_order), as
   // the server last confirmed it — see usePreferences.
   const sourceKey = !saved ? "" : saved.lyrics_source === "auto" ? `auto:${saved.show_translation}` : saved.lyrics_source;
-  const { lines, translationLines, romanizationLines, cantonese, synced, source: shownSource, songId, loading, error, replace, resolved } = useLyrics(saved ? track : null, sourceKey);
+  const { lines, translationLines, romanizationLines, cantonese, synced, source: shownSource, songId, trackOffsetMs, loading, error, replace, patchTrackOffset, resolved } = useLyrics(saved ? track : null, sourceKey);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const { effective } = sources;
@@ -102,6 +105,24 @@ export function NowPlayingScreen({
 
   // The on-screen timing control: applied at once, saved once the taps stop.
   const setSyncOffset = useCallback((ms: number) => updatePreferences({ sync_offset_ms: ms }, { debounceMs: 600 }), [updatePreferences]);
+  // This song's own timing (owner 2026-12-13), on top of the global one; it arrives with
+  // the track's lyrics. The lyrics, the picker's preview and a live room's guests all use
+  // the sum.
+  const [songOffset, setSongOffset, forgetSongOffset] = useTrackOffset(resolved ? trackId : null, trackOffsetMs, patchTrackOffset);
+  const syncOffsetMs = preferences.sync_offset_ms + (synced ? songOffset : 0);
+  // "Align": a tap on a line while the capsule waits for one. LyricsView gets one stable
+  // handler, so a tap outside align mode does what it always did (back to the current line).
+  const alignTapRef = useRef<((line: LyricLine) => void) | null>(null);
+  const onLineTap = useCallback((line: LyricLine) => alignTapRef.current?.(line), []);
+  const globalOffsetRef = useRef(preferences.sync_offset_ms);
+  globalOffsetRef.current = preferences.sync_offset_ms;
+  const alignTo = useCallback(
+    (line: LyricLine) => {
+      const position = trackId ? playbackPosition(latestRef.current, trackId, performance.now(), 0) : null;
+      return position ? alignOffset(line.t, position.progressMs, globalOffsetRef.current) : null;
+    },
+    [trackId, latestRef],
+  );
 
   useWakeLock(preferences.keep_screen_awake && !!nowPlaying?.is_playing);
 
@@ -145,7 +166,17 @@ export function NowPlayingScreen({
             </button>
           ) : null}
           {/* Untimed lyrics have no timing to nudge. */}
-          {track && lines.length > 0 && synced ? <SyncOffsetControl value={preferences.sync_offset_ms} onChange={setSyncOffset} /> : null}
+          {track && lines.length > 0 && synced ? (
+            <SyncOffsetControl
+              key={track.trackId} // a new song: closed, out of align mode
+              global={preferences.sync_offset_ms}
+              song={songOffset}
+              onGlobalChange={setSyncOffset}
+              onSongChange={setSongOffset}
+              alignTapRef={alignTapRef}
+              alignTo={alignTo}
+            />
+          ) : null}
           <LyricsHeaderActions onOpenSettings={() => setSettingsOpen(true)} />
           <LiveRoomButton />
         </header>
@@ -190,8 +221,9 @@ export function NowPlayingScreen({
                   showTranslation={preferences.show_translation}
                   romanizationLines={romanizationLines}
                   showJyutping={preferences.show_jyutping}
-                  syncOffsetMs={preferences.sync_offset_ms}
+                  syncOffsetMs={syncOffsetMs}
                   nowPlayingRef={synced ? latestRef : undefined}
+                  onLineTap={synced ? onLineTap : undefined}
                 />
               </div>
               {!synced ? <div className="no-timing-note">{t.app.noTiming}</div> : null}
@@ -217,8 +249,11 @@ export function NowPlayingScreen({
         <LyricsPicker
           track={track}
           shownSource={lines.length > 0 ? shownSource : ""}
-          clock={{ nowPlayingRef: latestRef, syncOffsetMs: preferences.sync_offset_ms }}
+          clock={{ nowPlayingRef: latestRef, syncOffsetMs }}
           onChosen={(data) => {
+            // A pick clears the reader's per-song timing on the server (owner 2026-12-13):
+            // `data` says 0, and nothing optimistic or pending may be laid over it.
+            forgetSongOffset(track.trackId);
             replace(track.trackId, data);
             setPickerOpen(false);
           }}

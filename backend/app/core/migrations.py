@@ -19,7 +19,7 @@ from app.lyrics.lrc_parser import is_synced
 from app.lyrics.models import CantoneseVote, LyricsText, TrackMatch  # noqa: F401
 from app.rooms.models import Room
 from app.feed.models import FeedDispatch, FeedSettings, FeedToken, FeedUsage  # noqa: F401
-from app.preferences.models import UserPreferences  # noqa: F401
+from app.preferences.models import TrackSyncOffset, UserPreferences  # noqa: F401
 from app.recognize.models import RecognizerKey  # noqa: F401
 from app.spotify.models import SpotifyApp, SpotifyToken  # noqa: F401
 
@@ -169,6 +169,11 @@ def _v9_rooms_and_feed_dispatch(conn: Connection) -> None:
     FeedDispatch.__table__.create(conn, checkfirst=True)
 
 
+def _v10_track_sync_offsets(conn: Connection) -> None:
+    """Per-song lyrics timing (2026-12-13): one row per reader and track."""
+    TrackSyncOffset.__table__.create(conn, checkfirst=True)
+
+
 STEPS: list[Callable[[Connection], None]] = [
     _v1_multi_user,
     _v2_lyrics_source,
@@ -179,6 +184,7 @@ STEPS: list[Callable[[Connection], None]] = [
     _v7_github_sign_in,
     _v8_plain_lyrics,
     _v9_rooms_and_feed_dispatch,
+    _v10_track_sync_offsets,
 ]
 
 

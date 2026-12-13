@@ -1289,6 +1289,48 @@
         }
       }
     },
+    "/api/preferences/track-offset": {
+      "put": {
+        "tags": [
+          "preferences"
+        ],
+        "summary": "Write Track Offset",
+        "description": "The reader's own lyrics timing for one track (0 clears it). It is read back with\nthat track's lyrics (`LyricsResponse.track_offset_ms`), so a track change costs no\nextra request.",
+        "operationId": "write_track_offset_api_preferences_track_offset_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackOffsetUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackOffsetResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/stats": {
       "get": {
         "tags": [
@@ -3734,6 +3776,11 @@
           "synced": {
             "type": "boolean",
             "title": "Synced"
+          },
+          "track_offset_ms": {
+            "type": "integer",
+            "title": "Track Offset Ms",
+            "default": 0
           }
         },
         "type": "object",
@@ -5220,6 +5267,47 @@
           "rows"
         ],
         "title": "TableCount"
+      },
+      "TrackOffsetResponse": {
+        "properties": {
+          "track_id": {
+            "type": "string",
+            "title": "Track Id"
+          },
+          "offset_ms": {
+            "type": "integer",
+            "title": "Offset Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "track_id",
+          "offset_ms"
+        ],
+        "title": "TrackOffsetResponse"
+      },
+      "TrackOffsetUpdate": {
+        "properties": {
+          "track_id": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Track Id"
+          },
+          "offset_ms": {
+            "type": "integer",
+            "maximum": 30000.0,
+            "minimum": -30000.0,
+            "title": "Offset Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "track_id",
+          "offset_ms"
+        ],
+        "title": "TrackOffsetUpdate",
+        "description": "One track's own lyrics timing, ms, positive = earlier; added to sync_offset_ms.\n0 clears it."
       },
       "TrackRow": {
         "properties": {

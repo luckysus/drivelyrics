@@ -49,6 +49,16 @@ class RoomRuntime:
         if row.search_anchor:
             self.set_anchor(RoomSearch.model_validate_json(row.search_anchor), None)
 
+    def host_offset(self, base: int, track: RoomTrack | None = None) -> int:
+        """What guests add to the anchor: the owner's global timing, plus, for live lyrics,
+        their own timing for the track being shown (as on the owner's lyrics screen).
+        Search and Listen keep the global only: they show a search result, not a track
+        the owner's per-song timing was set for."""
+        track = track or self.snapshot.track
+        if self.row.mode != "live" or track is None:
+            return base
+        return base + self.store.track_offset(self.row.owner_id, track.id)
+
     def change(self, **fields) -> None:
         if all(getattr(self.snapshot, name) == value for name, value in fields.items()):
             return
@@ -86,7 +96,7 @@ class RoomRuntime:
             self.detach("switch")
             self.override = None
             self.clear()
-        self.change(mode=row.mode, epoch=row.epoch, host_offset_ms=row.host_offset_ms)
+        self.change(mode=row.mode, epoch=row.epoch, host_offset_ms=self.host_offset(row.host_offset_ms))
         if isinstance(value, RoomSearch):
             self.set_anchor(value, payload)
         if isinstance(value, RoomLive):
@@ -150,7 +160,7 @@ class RoomRuntime:
         anchor = self.snapshot.anchor
         if anchor and anchor.valid_until_ms <= now:
             self.clear()
-        self.change(host_offset_ms=self.store.offset(self.row.owner_id, self.row.host_offset_ms))
+        self.change(host_offset_ms=self.host_offset(self.store.offset(self.row.owner_id, self.row.host_offset_ms)))
         self.attach()
         self.resolve_live()
         self.load_search()
@@ -196,9 +206,12 @@ class RoomRuntime:
         if self.snapshot.track is None or self.snapshot.track.id != track.id:
             self.cancel_resolution()
             self.set_payload(None)
+        changed = self.snapshot.track is None or self.snapshot.track.id != track.id
         self.change(
             track=track, anchor=RoomAnchor(position_ms=position, at_ms=at, playing=frame.is_playing, valid_until_ms=validity),
             availability="stale" if stale else "ready",
+            # A new track brings its own timing with it, not 2 s later on the next tick.
+            **({"host_offset_ms": self.host_offset(self.store.offset(self.row.owner_id, self.row.host_offset_ms), track)} if changed else {}),
         )
         self.resolve_live()
 

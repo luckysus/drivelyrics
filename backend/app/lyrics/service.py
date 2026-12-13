@@ -27,6 +27,16 @@ SEARCH_HITS_PER_SOURCE = 10
 log = logging.getLogger(__name__)
 
 
+def end_read(db: Session) -> None:
+    """End the session's read transaction before waiting on a provider. Under WAL a
+    transaction that has read keeps its snapshot while it waits; if another connection
+    commits meanwhile (another track's lookup, a prefetch), this session's next write
+    is refused at once with "database is locked". Seen in the prefetch benchmark: a
+    screen's first lookup and the next track's prefetch, side by side."""
+    if db.in_transaction():
+        db.commit()
+
+
 class UnknownSource(Exception):
     pass
 
@@ -118,6 +128,7 @@ class LyricsService:
         row = db.get(LyricsText, (source, song_id))
         if row is not None:
             return row
+        end_read(db)
         raw = await self._sources[source].fetch_raw_lyric(song_id)
         lrc = raw.lrc or ""
         row = LyricsText(
@@ -172,13 +183,16 @@ class LyricsService:
             return None
         return text if parse_lyrics(text.lrc_text, text.synced) else None
 
-    async def get_lyrics(self, db: Session, track: TrackInfo, order: list[str], user_id: int | None = None) -> LyricsResult:
+    async def get_lyrics(
+        self, db: Session, track: TrackInfo, order: list[str], user_id: int | None = None, *, prefetch: bool = False
+    ) -> LyricsResult:
         """The first source in the reader's order whose row has synced lyrics (plain ones
         only when picked by hand: automatic matches fall through to the next source). Within a
         source, a manual row (someone's correction) simply *is* that source's answer; a
         manual row with no song ("this source has the wrong song") is skipped and never
         re-searched. A source is only searched when a reader reaches it, and the result
-        is cached for everyone. A provider error isn't cached: the next play retries."""
+        is cached for everyone. A provider error isn't cached: the next play retries.
+        prefetch: warming the cache ahead of play (lyrics/prefetch.py), counted apart."""
         lock = self._locks.get(track.track_id)
         if lock is None:
             lock = self._locks[track.track_id] = asyncio.Lock()
@@ -189,6 +203,7 @@ class LyricsService:
                 row = rows.get(source.name)
                 if row is None or (not row.manual and row.match_version < MATCH_VERSION):
                     searched = True
+                    end_read(db)
                     try:
                         best = await self.match_in(source, track)
                         song_id = best.candidate.song_id if best else ""
@@ -200,12 +215,15 @@ class LyricsService:
                         continue
                     row = self._save(db, track, source.name, song_id, manual=False, user_id=None)
                 if text := await self._lyrics_of(db, row):
-                    self._count(searched, row.source)
+                    self._count(searched, row.source, prefetch)
                     return await self._finish(db, track.track_id, row, text, user_id)
-            self._count(searched, "")
+            self._count(searched, "", prefetch)
             return self._result(None, None)
 
-    def _count(self, searched: bool, shown_source: str) -> None:
+    def _count(self, searched: bool, shown_source: str, prefetch: bool = False) -> None:
+        if prefetch:
+            self.counters["prefetch:searched" if searched else "prefetch:cached"] += 1
+            return
         self.counters["searched" if searched else "cached"] += 1
         self.counters[f"shown:{shown_source or 'none'}"] += 1
 

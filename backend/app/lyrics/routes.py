@@ -11,7 +11,7 @@ from app.lyrics.cantonese import vote_cantonese
 from app.lyrics.schemas import CandidateSchema, CandidatesResponse, CantoneseRequest, ChoiceRequest, LyricsResponse, SearchHit, SearchResponse
 from app.lyrics.order import reader_order, source_order
 from app.lyrics.service import LyricsResult, LyricsService, NoLyrics, ProviderUnavailable, TrackInfo, UnknownSource
-from app.preferences.service import get_preferences
+from app.preferences.service import get_preferences, set_track_offset, track_offset
 
 router = APIRouter(prefix="/api/lyrics", tags=["lyrics"])
 # Each search queries every provider; each song view may fetch from one.
@@ -30,7 +30,7 @@ def _order(session: Session, user: User, track: TrackInfo) -> list[str]:
     return reader_order(session, user.id, track, prefs.lyrics_source, prefs.show_translation)
 
 
-def _response(result: LyricsResult) -> LyricsResponse:
+def _response(result: LyricsResult, track_offset_ms: int = 0) -> LyricsResponse:
     return LyricsResponse(
         lines=result.lines,
         translation_lines=result.translation_lines,
@@ -40,12 +40,14 @@ def _response(result: LyricsResult) -> LyricsResponse:
         cantonese=result.cantonese,
         romanization_lines=result.romanization_lines,
         synced=result.synced,
+        track_offset_ms=track_offset_ms,
     )
 
 
 @router.get("", response_model=LyricsResponse)
 async def get_lyrics(track: TrackInfo = Depends(_track), user: User = Depends(current_user), session: Session = Depends(get_session)):
-    return _response(await service.get_lyrics(session, track, _order(session, user, track), user.id))
+    result = await service.get_lyrics(session, track, _order(session, user, track), user.id)
+    return _response(result, track_offset(session, user.id, track.track_id))
 
 
 @router.get("/candidates", response_model=CandidatesResponse)
@@ -79,7 +81,10 @@ async def choose(body: ChoiceRequest, user: User = Depends(current_user), sessio
         raise HTTPException(status_code=400, detail="unknown lyrics source")
     except NoLyrics:
         raise HTTPException(status_code=422, detail="that song has no lyrics")
-    return _response(result)
+    # Other lyrics, other timing (owner 2026-12-13): the reader's own per-song offset was
+    # set against the lyrics they had; any pick drops it (theirs only).
+    set_track_offset(session, user.id, track.track_id, 0)
+    return _response(result, 0)
 
 
 @router.put("/cantonese", response_model=LyricsResponse)
@@ -88,7 +93,8 @@ async def set_cantonese(body: CantoneseRequest, user: User = Depends(current_use
     once for everyone else); answers with its lyrics as they now see them."""
     track = TrackInfo(body.track_id, body.title, body.artist, body.duration_ms)
     vote_cantonese(session, track.track_id, body.cantonese, user.id)
-    return _response(await service.get_lyrics(session, track, _order(session, user, track), user.id))
+    result = await service.get_lyrics(session, track, _order(session, user, track), user.id)
+    return _response(result, track_offset(session, user.id, track.track_id))
 
 
 @router.get("/search", response_model=SearchResponse)

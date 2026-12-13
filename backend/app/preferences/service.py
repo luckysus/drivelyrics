@@ -1,7 +1,9 @@
-from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlmodel import Session
+import time
 
-from app.preferences.models import UserPreferences
+from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlmodel import Session, delete
+
+from app.preferences.models import TrackSyncOffset, UserPreferences
 from app.preferences.schemas import PreferencesUpdate
 
 
@@ -30,8 +32,33 @@ def update_preferences(session: Session, user_id: int, patch: PreferencesUpdate)
     return prefs
 
 
+def track_offset(session: Session, user_id: int, track_id: str | None) -> int:
+    """This reader's own timing for `track_id` (0 when none)."""
+    if not track_id:
+        return 0
+    row = session.get(TrackSyncOffset, (user_id, track_id))
+    return row.offset_ms if row else 0
+
+
+def set_track_offset(session: Session, user_id: int, track_id: str, offset_ms: int) -> int:
+    """Stores (or, for 0, deletes) the reader's timing for one track."""
+    row = session.get(TrackSyncOffset, (user_id, track_id))
+    if offset_ms == 0:
+        if row is not None:
+            session.delete(row)
+    elif row is None:
+        session.add(TrackSyncOffset(user_id=user_id, track_id=track_id, offset_ms=offset_ms, updated_at=time.time()))
+    else:
+        row.offset_ms, row.updated_at = offset_ms, time.time()
+        session.add(row)
+    session.commit()
+    return offset_ms
+
+
 def delete_preferences(session: Session, user_id: int) -> None:
+    """Account deletion: the preferences row and every per-track timing."""
+    session.exec(delete(TrackSyncOffset).where(TrackSyncOffset.user_id == user_id))
     prefs = session.get(UserPreferences, user_id)
     if prefs is not None:
         session.delete(prefs)
-        session.commit()
+    session.commit()

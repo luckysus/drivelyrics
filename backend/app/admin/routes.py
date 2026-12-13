@@ -15,5 +15,5 @@ router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(cu
 
 @router.get("/stats", response_model=StatsResponse)
 def stats(session: Session = Depends(get_session)):
-    counters = dict(lyrics_service.counters) | dict(feeds.counters) | dict(recognize_service.counters)  # both since process start
+    counters = dict(lyrics_service.counters) | dict(feeds.counters) | dict(recognize_service.counters) | dict(pollers.counters)  # all since process start
     return collect(session, pollers.snapshot() + feeds.snapshot(), counters, lyrics_service.counting_since)

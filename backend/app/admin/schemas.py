@@ -45,6 +45,6 @@ class StatsResponse(BaseModel):
     sources: list[SourceStats]
     personal_source_pins: int
     counters_since: float
-    counters: dict[str, int]  # since the process started: cached/searched, shown:<source>, error:<source>, picks
+    counters: dict[str, int]  # since the process started: cached/searched, shown:<source>, error:<source>, picks, prefetch:cached/searched, queue:requests/rate_limited/errors
     not_found: list[TrackRow]  # newest first
     recent_picks: list[TrackRow]
